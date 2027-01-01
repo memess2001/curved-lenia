@@ -4,7 +4,9 @@
 
 Writes results/step2/side_by_side.gif (seen from above, both kernels) and
 results/step2/over_the_bump.gif (the same in perspective), and over_the_bump_plain.gif and
-over_the_bump_normalised.gif (each alone, from the other side). The dashed line is the geodesic; the black dot is a point moving along it at the glider's speed on the plane.
+over_the_bump_normalised.gif (each alone, from the other side), and the same two with a grid on the
+ground, the parameters, and a pause at the end (..._grid.gif). The dashed line is the geodesic; the black
+dot is a point moving along it at the glider's speed on the plane.
 """
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -50,8 +52,10 @@ def label(result, normalise):
             f"(dashed geodesic: {abs(float(geodesic_deflection(H, B))):.0f}°)")
 
 
-def write_gif(shots, path, kernels=(False, True)):
-    """Save with one shared palette (greys and the glider colours), dithered so that shading stays smooth."""
+def write_gif(shots, path, kernels=(False, True), hold=70):
+    """Save with one shared palette (greys and the glider colours), dithered so that shading stays smooth.
+
+    The last frame stays for `hold` milliseconds."""
     some = shots[::max(1, len(shots) // 6)]
     w, h = shots[0].size
     ramps = [["#000000", "#ffffff"]] + [["#ffffff", *BODY[m]] for m in kernels]
@@ -63,7 +67,7 @@ def write_gif(shots, path, kernels=(False, True)):
     sheet.paste(bands, (0, h * len(some)))
     palette = sheet.quantize(255)
     shots = [shot.quantize(palette=palette, dither=1) for shot in shots]
-    shots[0].save(path, save_all=True, append_images=shots[1:], duration=70, loop=0, optimize=False)
+    shots[0].save(path, save_all=True, append_images=shots[1:], duration=[70] * (len(shots) - 1) + [hold], loop=0, optimize=False)
 
 
 def save_gif(fig, draw, count, path, dpi):
@@ -129,8 +133,12 @@ def hidden(ax, x, y):
     return out.reshape(x.shape)
 
 
-def over_the_bump(films, path, name, size, box, zoom, elev, azim, light, tone):
-    """One panel per film, in perspective. Whatever is behind the bump is drawn faintly."""
+def over_the_bump(films, path, name, size, box, zoom, elev, azim, light, tone, relief=(), note="", hold=0):
+    """One panel per film, in perspective. Whatever is behind the bump is drawn faintly.
+
+    relief: curves (x, y) drawn on the ground. note: text at the bottom. hold: if given, stop at the last
+    frame that shows the whole glider and keep it for this many milliseconds.
+    """
     view = 2.3
     fine = np.linspace(-VIEW, VIEW, next(iter(films.values()))[0][0].shape[0])
     X, Y = np.meshgrid(*[np.linspace(-view, view, 160)] * 2)
@@ -141,13 +149,13 @@ def over_the_bump(films, path, name, size, box, zoom, elev, azim, light, tone):
     flat = dict(rstride=1, cstride=1, shade=False, linewidth=0, antialiased=False)
     fig = plt.figure(figsize=size, dpi=100)
 
-    def line(ax, px, py, **style):
+    def line(ax, px, py, strength=1, **style):
         inside, back = (abs(px) < view) & (abs(py) < view), hidden(ax, px, py)
         out = []
         for part, alpha in ((~back, 0.85), (back, 0.25)):
             if (inside & part).any():
                 x, y = (np.where(inside & part, q, np.nan) for q in (px, py))
-                out += ax.plot(x, y, height(x, y) + 0.015, alpha=alpha, **style)
+                out += ax.plot(x, y, height(x, y) + 0.015, alpha=strength * alpha, **style)
         return out
 
     axes = {}
@@ -161,8 +169,11 @@ def over_the_bump(films, path, name, size, box, zoom, elev, azim, light, tone):
         ax.patch.set_visible(False)
         ax.view_init(elev=elev, azim=azim)
         fig.canvas.draw()                                  # fixes the projection that hidden() uses
+        for curve in relief:
+            line(ax, *curve, strength=0.2, color=INK, lw=0.8, zorder=1.5)
         line(ax, path[:, 0], path[:, 1], color=INK, lw=1.3, ls=(0, (4, 3)), zorder=2)
         fig.text(w * i + 0.02, 0.97, label(films[normalise][1], normalise), fontsize=11, va="top")
+    fig.text(0.02, 0.03, note, fontsize=10, color=MUTED)
     fig.canvas.draw()
     empty = fig.canvas.copy_from_bbox(fig.bbox)            # the ground is drawn only once
 
@@ -190,15 +201,40 @@ def over_the_bump(films, path, name, size, box, zoom, elev, azim, light, tone):
                 artist.draw(renderer)
                 artist.remove()
         return Image.fromarray(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())
+
+    def whole(i):
+        """True if every glider is completely on the ground that is drawn and inside the picture."""
+        for normalise, ax in axes.items():
+            rows, cols = np.nonzero(films[normalise][0][min(i, len(films[normalise][0]) - 1)] > 0.1)
+            if not len(rows):
+                return False
+            x, y = fine[cols], fine[rows]
+            p = ax.get_proj() @ np.array([x, y, height(x, y), np.ones(len(x))])
+            px, py = fig.transFigure.inverted().transform(ax.transData.transform((p[:2] / p[3]).T)).T
+            if max(abs(x).max(), abs(y).max()) > view or min(px.min(), py.min(), 1 - px.max(), 1 - py.max()) < 0.02:
+                return False
+        return True
+
     count = max(len(frames) for frames, _ in films.values())
+    if hold:
+        count = 1 + max(i for i in range(count) if whole(i))
     shots = [shot(i) for i in range(count)]
-    shots[int(0.6 * count)].save(OUT / f"{name}.png")
-    write_gif(shots, OUT / f"{name}.gif", tuple(films))
+    shots[-1 if hold else int(0.6 * count)].save(OUT / f"{name}.png")
+    write_gif(shots, OUT / f"{name}.gif", tuple(films), hold or 70)
     plt.close(fig)
 
 
 PAIR = dict(size=(10, 4.6), box=(0, -0.12, 1, 1.1), zoom=1.22, elev=52, azim=-66, light=(-0.75, 0.1, 1.0), tone=(0.62, 0.97))
 SINGLE = dict(size=(7, 4.2), box=(-0.2, -0.62, 1.4, 2.3), zoom=1.0, elev=38, azim=68, light=(-0.26, 0.72, 0.64), tone=(0.58, 0.995))
+NOTE = f"h / σ = {H:g}     b / σ = {B:g}     R / σ = {R_OVER_S:g}"
+
+
+def ground_grid(view=2.28, lines=14):
+    """Evenly spaced lines along x and y, to be drawn on the ground."""
+    along = np.linspace(-view, view, 400)
+    for v in view * (2 * np.arange(lines) + 1 - lines) / lines:
+        yield along, np.full(400, v)
+        yield np.full(400, v), along
 
 
 if __name__ == "__main__":
@@ -211,3 +247,5 @@ if __name__ == "__main__":
     over_the_bump(films, track, "over_the_bump", **PAIR)
     for normalise, name in ((False, "plain"), (True, "normalised")):
         over_the_bump({normalise: films[normalise]}, track, f"over_the_bump_{name}", **SINGLE)
+        over_the_bump({normalise: films[normalise]}, track, f"over_the_bump_{name}_grid", **SINGLE,
+                      relief=list(ground_grid()), note=NOTE, hold=1500)

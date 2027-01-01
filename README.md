@@ -4,7 +4,7 @@ How does a Lenia glider move when the space it lives in is curved?
 
 A point moving freely on a curved surface follows a geodesic. A glider is not a point: it has a size and a shape, so different parts of its body sit on differently curved ground. This project sends a single glider over a smooth bump and measures how far its path departs from the geodesic, and how that departure depends on the glider's size relative to the bump.
 
-<img src="results/step2/over_the_bump_plain.gif" width="49%" alt="Plain kernel: the glider follows the dashed geodesic over the bump"> <img src="results/step2/over_the_bump_normalised.gif" width="49%" alt="Kernel normalised at each point: the glider swerves over the top, away from the dashed geodesic">
+<img src="results/step2/over_the_bump_plain_grid.gif" width="49%" alt="Plain kernel: the glider follows the dashed geodesic over the bump"> <img src="results/step2/over_the_bump_normalised_grid.gif" width="49%" alt="Kernel normalised at each point: the glider swerves over the top, away from the dashed geodesic">
 
 **Status: steps 1 and 2 are done.** For one glider size (`R / sigma = 1/4`), the glider follows the geodesic to within about one degree, and the small remainder is systematic. Dividing the kernel by its local mass, so that it adds up to one everywhere, changes the picture completely: the glider then turns up to 66 degrees more than the geodesic.
 
